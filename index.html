@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MONITOR</title>
+
+<style>
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+body{
+    background:#000;
+    color:#fff;
+    font-family:Arial,sans-serif;
+    padding:15px;
+}
+
+h1{
+    text-align:center;
+    font-size:40px;
+    letter-spacing:5px;
+    margin-bottom:25px;
+}
+
+.panel{
+    border:1px solid #fff;
+    border-radius:12px;
+    padding:15px;
+    margin-bottom:18px;
+}
+
+.panel-title{
+    text-align:center;
+    font-size:28px;
+    font-weight:bold;
+    margin-bottom:15px;
+}
+
+.controls{
+    display:flex;
+    gap:10px;
+    margin-bottom:15px;
+}
+
+.controls input,
+.controls select,
+.controls button{
+    background:#111;
+    color:white;
+    border:1px solid white;
+    border-radius:8px;
+    padding:10px;
+    font-size:16px;
+}
+
+.controls input{
+    flex:1;
+}
+
+.controls button{
+    cursor:pointer;
+}
+
+.stats{
+    margin-bottom:12px;
+    color:#bbb;
+    font-size:17px;
+}
+
+.chart-container{
+    overflow-x:auto;
+    overflow-y:hidden;
+    border:1px solid #333;
+    border-radius:10px;
+}
+
+svg{
+    display:block;
+    background:#050505;
+}
+
+.grid{
+    stroke:#181818;
+    stroke-width:1;
+}
+
+.axis{
+    stroke:white;
+    stroke-width:1;
+}
+
+@media(max-width:700px){
+
+    h1{
+        font-size:30px;
+    }
+
+    .panel-title{
+        font-size:22px;
+    }
+
+    .controls{
+        flex-direction:column;
+    }
+
+    .controls select,
+    .controls button{
+        width:100%;
+    }
+}
+
+@media(min-width:1200px){
+
+    body{
+        max-width:1600px;
+        margin:auto;
+    }
+}
+</style>
+</head>
+<body>
+
+<h1>MONITOR</h1>
+
+<div class="panel">
+
+    <div class="panel-title">Ian</div>
+
+    <div class="controls">
+        <input type="date" id="ianDate">
+        <select id="ianScore"></select>
+        <button onclick="saveScore('ian')">Salva</button>
+    </div>
+
+    <div class="stats" id="ianStats">Nessun dato</div>
+
+    <div class="chart-container">
+        <svg id="ianChart"></svg>
+    </div>
+
+</div>
+
+<div class="panel">
+
+    <div class="panel-title">Alessandro</div>
+
+    <div class="controls">
+        <input type="date" id="aleDate">
+        <select id="aleScore"></select>
+        <button onclick="saveScore('ale')">Salva</button>
+    </div>
+
+    <div class="stats" id="aleStats">Nessun dato</div>
+
+    <div class="chart-container">
+        <svg id="aleChart"></svg>
+    </div>
+
+</div>
+
+<div class="panel">
+
+    <div class="panel-title">Average</div>
+
+    <div class="stats" id="avgStats">Nessun dato</div>
+
+    <div class="chart-container">
+        <svg id="avgChart"></svg>
+    </div>
+
+</div>
+
+<script>
+
+const DAY_WIDTH = 20;
+const BASE_DAYS = 60;
+
+const HEIGHT = 380;
+const TOP = 20;
+const BOTTOM = 95;
+const LEFT = 55;
+
+const COLORS = {
+    ian:"#3fa9ff",
+    ale:"#42d67d",
+    avg:"#c266ff"
+};
+
+for(let i=0;i<=10;i++){
+
+    const o1=document.createElement("option");
+    o1.value=i;
+    o1.textContent=i;
+
+    const o2=o1.cloneNode(true);
+
+    ianScore.appendChild(o1);
+    aleScore.appendChild(o2);
+}
+
+let ianData =
+JSON.parse(localStorage.getItem("ianData")) || {};
+
+let aleData =
+JSON.parse(localStorage.getItem("aleData")) || {};
+
+function saveStorage(){
+
+    localStorage.setItem(
+        "ianData",
+        JSON.stringify(ianData)
+    );
+
+    localStorage.setItem(
+        "aleData",
+        JSON.stringify(aleData)
+    );
+}
+
+function saveScore(type){
+
+    const date =
+    document.getElementById(
+        type==="ian" ? "ianDate" : "aleDate"
+    ).value;
+
+    if(!date) return;
+
+    const score =
+    Number(
+        document.getElementById(
+            type==="ian" ? "ianScore" : "aleScore"
+        ).value
+    );
+
+    if(type==="ian"){
+        ianData[date]=score;
+    }else{
+        aleData[date]=score;
+    }
+
+    saveStorage();
+    renderAll();
+}
+
+function daysBetween(a,b){
+
+    return Math.round(
+        (new Date(b)-new Date(a))
+        /(1000*60*60*24)
+    );
+}
+
+function yPos(score){
+
+    const usable =
+    HEIGHT - TOP - BOTTOM;
+
+    return TOP +
+    ((10-score)/10)*usable;
+}
+
+function allDates(){
+
+    return [
+        ...new Set([
+            ...Object.keys(ianData),
+            ...Object.keys(aleData)
+        ])
+    ].sort();
+}
+
+function averageData(){
+
+    const result={};
+
+    allDates().forEach(date=>{
+
+        if(
+            ianData[date]!==undefined &&
+            aleData[date]!==undefined
+        ){
+
+            result[date]=
+            (ianData[date]+aleData[date])/2;
+        }
+    });
+
+    return result;
+}
+
+function drawChart(id,data,color,statsId){
+
+    const svg =
+    document.getElementById(id);
+
+    const dates =
+    Object.keys(data).sort();
+
+    let totalDays = BASE_DAYS;
+
+    if(dates.length){
+
+        totalDays = Math.max(
+            BASE_DAYS,
+            daysBetween(
+                dates[0],
+                dates[dates.length-1]
+            )+1
+        );
+    }
+
+    const width =
+    LEFT +
+    totalDays*DAY_WIDTH +
+    120;
+
+    svg.setAttribute("width",width);
+    svg.setAttribute("height",HEIGHT);
+
+    let html="";
+
+    for(let d=0;d<=totalDays;d++){
+
+        const x=
+        LEFT + d*DAY_WIDTH;
+
+        html+=`
+        <line
+        x1="${x}"
+        y1="${TOP}"
+        x2="${x}"
+        y2="${HEIGHT-BOTTOM}"
+        class="grid"/>
+        `;
+    }
+
+    for(let i=0;i<=10;i++){
+
+        const y=yPos(i);
+
+        html+=`
+        <line
+        x1="${LEFT}"
+        y1="${y}"
+        x2="${width}"
+        y2="${y}"
+        class="grid"/>
+
+        <text
+        x="15"
+        y="${y+5}"
+        fill="white"
+        font-size="15"
+        font-weight="600">
+        ${i}
+        </text>
+        `;
+    }
+
+    html+=`
+    <line
+    x1="${LEFT}"
+    y1="${TOP}"
+    x2="${LEFT}"
+    y2="${HEIGHT-BOTTOM}"
+    class="axis"/>
+
+    <line
+    x1="${LEFT}"
+    y1="${HEIGHT-BOTTOM}"
+    x2="${width}"
+    y2="${HEIGHT-BOTTOM}"
+    class="axis"/>
+    `;
+
+    if(dates.length){
+
+        let seg=[];
+
+        function flush(){
+
+            if(seg.length>1){
+
+                html+=`
+                <polyline
+                points="${seg.join(" ")}"
+                fill="none"
+                stroke="${color}"
+                stroke-width="3"/>
+                `;
+            }
+        }
+
+        dates.forEach((date,index)=>{
+
+            const offset =
+            daysBetween(
+                dates[0],
+                date
+            );
+
+            const x =
+            LEFT +
+            offset*DAY_WIDTH;
+
+            const y =
+            yPos(data[date]);
+
+            if(index>0){
+
+                const gap =
+                daysBetween(
+                    dates[index-1],
+                    date
+                );
+
+                if(gap!==1){
+
+                    flush();
+                    seg=[];
+                }
+            }
+
+            seg.push(`${x},${y}`);
+
+            html+=`
+            <circle
+            cx="${x}"
+            cy="${y}"
+            r="4"
+            fill="${color}"/>
+            `;
+
+            html+=`
+            <text
+            transform="rotate(55 ${x} ${HEIGHT-45})"
+            x="${x}"
+            y="${HEIGHT-45}"
+            fill="white"
+            font-size="13">
+            ${date.slice(5)}
+            </text>
+            `;
+        });
+
+        flush();
+    }
+
+    svg.innerHTML=html;
+
+    const values=
+    Object.values(data);
+
+    if(values.length){
+
+        const avg=
+        (
+            values.reduce(
+                (a,b)=>a+b,0
+            )/values.length
+        ).toFixed(2);
+
+        document.getElementById(statsId)
+        .textContent=
+        `Media: ${avg} | Giorni: ${values.length} | Max: ${Math.max(...values)} | Min: ${Math.min(...values)}`;
+    }
+    else{
+
+        document.getElementById(statsId)
+        .textContent="Nessun dato";
+    }
+}
+
+function renderAll(){
+
+    drawChart(
+        "ianChart",
+        ianData,
+        COLORS.ian,
+        "ianStats"
+    );
+
+    drawChart(
+        "aleChart",
+        aleData,
+        COLORS.ale,
+        "aleStats"
+    );
+
+    drawChart(
+        "avgChart",
+        averageData(),
+        COLORS.avg,
+        "avgStats"
+    );
+}
+
+renderAll();
+
+</script>
+</body>
+</html>
